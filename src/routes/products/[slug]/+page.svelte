@@ -49,6 +49,11 @@
 				<p class="text-[0.7rem] font-black uppercase tracking-[0.18em] text-[var(--color-muted-2)]">Harga</p>
 				<p class="mt-2 text-3xl font-black text-[var(--color-accent)]">{formatRupiah(data.product.price)}</p>
 				<p class="mt-4 text-xs leading-6 text-[var(--color-muted)]">Warna foto dapat sedikit berbeda karena pencahayaan dan layar perangkat.</p>
+				{#if data.product.productCode}
+					<a class="btn-primary mt-6" href={`/?chat=1&productCode=${data.product.productCode}`}>
+						Tanya Produk
+					</a>
+				{/if}
 			</div>
 		</div>
 	</div>

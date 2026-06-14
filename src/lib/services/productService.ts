@@ -32,6 +32,7 @@ export async function getPublicProducts(filter: ProductFilterInput = {}): Promis
 
       return {
         id: product.id,
+        productCode: product.product_code,
         slug: toSlug(product.name),
         name: product.name,
         capType: product.cap_type === 'cap_1_warna' ? 'CAP_1_WARNA' : 'CAP_2_WARNA',
@@ -43,14 +44,22 @@ export async function getPublicProducts(filter: ProductFilterInput = {}): Promis
         isFeatured: product.is_featured,
         stockStatus: toLegacyStockStatus(stock.stockStatus),
         stockQuantity: stock.stockQty,
-        images: [
-          {
-            id: `${product.id}-primary`,
-            productId: product.id,
-            imageUrl: product.image_url ?? '/placeholder-batik.svg',
-            isPrimary: true
-          }
-        ]
+        images:
+          product.images && product.images.length > 0
+            ? product.images.map((image) => ({
+                id: image.id,
+                productId: image.product_id,
+                imageUrl: image.image_url,
+                isPrimary: image.is_primary
+              }))
+            : [
+                {
+                  id: `${product.id}-primary`,
+                  productId: product.id,
+                  imageUrl: product.image_url ?? '/placeholder-batik.svg',
+                  isPrimary: true
+                }
+              ]
       };
     })
   );

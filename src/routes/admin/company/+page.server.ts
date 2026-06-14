@@ -1,9 +1,10 @@
 import { fail } from '@sveltejs/kit';
-import { requireAdmin, getString } from '$lib/server/admin';
+import { getAdminActorId, requireAdmin, getString } from '$lib/server/admin';
+import { logAdminActivity } from '$lib/services/adminLogService';
 import { getCompanySettings, updateCompanySettings } from '$lib/services/companyService';
 
-export const load = async ({ cookies }) => {
-	requireAdmin(cookies);
+export const load = async ({ locals }) => {
+	requireAdmin(locals.auth);
 
 	const company = await getCompanySettings();
 
@@ -13,8 +14,8 @@ export const load = async ({ cookies }) => {
 };
 
 export const actions = {
-	updateCompany: async ({ request, cookies }) => {
-		requireAdmin(cookies);
+	updateCompany: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 
@@ -43,6 +44,13 @@ export const actions = {
 				message: result.message
 			});
 		}
+
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'update',
+			entityType: 'company_settings',
+			metadata: { businessName }
+		});
 
 		return {
 			message: result.message

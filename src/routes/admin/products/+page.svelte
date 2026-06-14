@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatRupiah } from '$lib/utils/format';
+	import type { ProductImageTableRow, ProductTableRow } from '$lib/types/product-table';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -12,7 +13,9 @@
 	const totalProducts = $derived(data.products.length);
 	const activeProducts = $derived(data.products.filter((product) => product.is_active).length);
 	const hiddenProducts = $derived(data.products.filter((product) => !product.is_active).length);
-	const readyProducts = $derived(data.products.filter((product) => product.stock_status === 'ready').length);
+	const readyProducts = $derived(
+		data.products.filter((product) => effectiveStockStatus(product) === 'ready').length
+	);
 
 	const filteredProducts = $derived.by(() => {
 		return data.products.filter((product) => {
@@ -31,7 +34,7 @@
 				(statusFilter === 'active' && product.is_active) ||
 				(statusFilter === 'inactive' && !product.is_active);
 
-			const stockOk = stockFilter === 'all' || product.stock_status === stockFilter;
+			const stockOk = stockFilter === 'all' || effectiveStockStatus(product) === stockFilter;
 
 			return keywordOk && capOk && statusOk && stockOk;
 		});
@@ -46,6 +49,17 @@
 		if (stock === 'limited') return 'Terbatas';
 		if (stock === 'sold_out') return 'Habis';
 		return 'Cek Stok';
+	}
+
+	function stockStatusFromQty(stockQty: number | null | undefined): 'ready' | 'limited' | 'sold_out' | 'check_stock' {
+		if (stockQty === null || stockQty === undefined) return 'check_stock';
+		if (stockQty === 0) return 'sold_out';
+		if (stockQty >= 1 && stockQty <= 5) return 'limited';
+		return 'ready';
+	}
+
+	function effectiveStockStatus(product: ProductTableRow): 'ready' | 'limited' | 'sold_out' | 'check_stock' {
+		return stockStatusFromQty(product.stock_qty);
 	}
 
 	function stockBadgeClass(stock: string): string {
@@ -63,6 +77,35 @@
 
 	function productImage(src: string | null | undefined): string {
 		return src && src.trim() !== '' ? src : '/placeholder-batik.svg';
+	}
+
+	function coverImage(product: ProductTableRow): string {
+		const primaryImage = product.images?.find((image) => image.is_primary) ?? product.images?.[0];
+		return productImage(primaryImage?.image_url ?? product.image_url);
+	}
+
+	function galleryImages(product: ProductTableRow): ProductImageTableRow[] {
+		if (product.images && product.images.length > 0) return product.images;
+		if (!product.image_url) return [];
+
+		return [
+			{
+				id: `${product.id}-legacy-cover`,
+				product_id: product.id,
+				image_url: product.image_url,
+				storage_path: null,
+				is_primary: true,
+				created_at: product.created_at
+			}
+		];
+	}
+
+	function canManageImage(image: ProductImageTableRow): boolean {
+		return !image.id.endsWith('-legacy-cover');
+	}
+
+	function confirmCrud(event: SubmitEvent, message: string) {
+		if (!confirm(message)) event.preventDefault();
 	}
 </script>
 
@@ -128,8 +171,8 @@
 			<h2 class="text-2xl font-bold text-[var(--color-brown)]">Tambah Produk</h2>
 			<p class="text-sm leading-6 text-[#6c5543]">
 				Form ini langsung menyimpan data produk ke tabel <span class="font-mono">products</span>.
-				Foto produk akan diunggah ke bucket Supabase Storage <span class="font-mono">product-images</span>
-				lalu URL-nya disimpan ke kolom <span class="font-mono">image_url</span>.
+				Foto produk dapat lebih dari satu, disimpan di <span class="font-mono">product_images</span>,
+				dan gambar pertama otomatis menjadi cover kartu produk.
 			</p>
 		</div>
 
@@ -138,6 +181,7 @@
 			action="?/createProduct"
 			enctype="multipart/form-data"
 			class="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_360px]"
+			onsubmit={(event) => confirmCrud(event, 'Simpan produk baru ini?')}
 		>
 			<div class="grid gap-4 md:grid-cols-2">
 				<label class="text-sm font-medium text-[#6e5846]">
@@ -246,11 +290,6 @@
 
 				<div class="flex flex-wrap gap-4 rounded-xl border border-[#eadac7] bg-[#fffaf3] px-4 py-3 text-sm text-[#6e5846] md:col-span-2">
 					<label class="inline-flex items-center gap-2">
-						<input name="is_featured" type="checkbox" />
-						Produk unggulan
-					</label>
-
-					<label class="inline-flex items-center gap-2">
 						<input name="is_active" type="checkbox" checked />
 						Tampilkan di katalog
 					</label>
@@ -260,15 +299,16 @@
 			<aside class="rounded-2xl border border-[#eadac7] bg-[#fffaf3] p-4">
 				<h3 class="font-semibold text-[var(--color-brown)]">Foto Produk</h3>
 				<p class="mt-1 text-xs leading-5 text-[#6e5846]">
-					Unggah file JPG, PNG, atau WebP. Maksimal 2 MB. Jika file diunggah, URL gambar manual tidak perlu diisi.
+					Unggah beberapa file JPG, PNG, atau WebP. Maksimal 2 MB per file. Gambar pertama menjadi cover awal.
 				</p>
 
 				<label class="mt-4 block text-sm font-medium text-[#6e5846]">
 					Upload Gambar
 					<input
 						class="mt-2 block w-full rounded-xl border border-dashed border-[#c9ad8e] bg-white px-3 py-3 text-sm text-[#6e5846]"
-						name="image_file"
+						name="image_files"
 						type="file"
+						multiple
 						accept="image/png,image/jpeg,image/webp"
 					/>
 				</label>
@@ -281,11 +321,12 @@
 
 				<label class="block text-sm font-medium text-[#6e5846]">
 					URL Gambar Manual
-					<input
+					<textarea
 						class="mt-1 w-full rounded-xl border border-[#dbc7af] bg-white px-3 py-2.5 outline-none transition focus:border-[var(--color-maroon)] focus:ring-2 focus:ring-[#6a2a2a]/10"
-						name="image_url"
-						placeholder="/placeholder-batik.svg"
-					/>
+						name="image_urls"
+						rows="4"
+						placeholder="/image-1.jpg&#10;/image-2.jpg"
+					></textarea>
 				</label>
 
 				<button class="btn-primary mt-5 w-full" type="submit">
@@ -360,25 +401,99 @@
 						<div class="grid gap-0 lg:grid-cols-[220px_1fr]">
 							<div class="bg-white p-4">
 								<img
-									src={productImage(product.image_url)}
+									src={coverImage(product)}
 									alt={product.name}
 									class="h-44 w-full rounded-xl border border-[#eadac7] object-cover"
 								/>
+
+								<div class="mt-3 rounded-xl border border-[#eadac7] bg-[#fffaf3] p-3">
+									<div class="flex items-center justify-between gap-3">
+										<p class="text-xs font-semibold uppercase tracking-wide text-[#8b6d55]">
+											Galeri Produk
+										</p>
+										<span class="text-xs text-[#8b6d55]">{galleryImages(product).length} foto</span>
+									</div>
+
+									{#if galleryImages(product).length === 0}
+										<p class="mt-3 rounded-lg border border-dashed border-[#dbc7af] bg-white p-3 text-xs leading-5 text-[#7a634f]">
+											Belum ada foto produk.
+										</p>
+									{:else}
+										<div class="mt-3 grid gap-2">
+											{#each galleryImages(product) as image}
+												<div class="grid grid-cols-[64px_minmax(0,1fr)] gap-2 rounded-lg border border-[#eadac7] bg-white p-2">
+													<img
+														src={productImage(image.image_url)}
+														alt={`${product.name} ${image.is_primary ? 'cover' : 'gallery'}`}
+														class="h-16 w-16 rounded-md object-cover"
+														loading="lazy"
+													/>
+
+													<div class="grid min-w-0 content-start gap-1">
+														{#if image.is_primary}
+															<span class="inline-flex h-7 items-center justify-center rounded border border-green-200 bg-green-50 px-2 text-[0.62rem] font-bold uppercase text-green-800">
+																Cover
+															</span>
+														{:else if canManageImage(image)}
+															<form
+																method="POST"
+																action="?/setCoverImage"
+																onsubmit={(event) => confirmCrud(event, 'Jadikan gambar ini sebagai cover produk?')}
+															>
+																<input type="hidden" name="product_code" value={product.product_code} />
+																<input type="hidden" name="image_id" value={image.id} />
+																<button
+																	class="inline-flex h-7 w-full items-center justify-center rounded border border-[#dbc7af] bg-white px-2 text-[0.62rem] font-bold uppercase text-[#4a3425] transition hover:border-[var(--color-maroon)] hover:text-[var(--color-maroon)]"
+																	type="submit"
+																>
+																	Cover
+																</button>
+															</form>
+														{:else}
+															<span class="inline-flex h-7 items-center justify-center rounded border border-[#eadac7] bg-[#fffaf3] px-2 text-[0.62rem] font-bold uppercase text-[#8b6d55]">
+																Cover Lama
+															</span>
+														{/if}
+
+														{#if canManageImage(image)}
+															<form
+																method="POST"
+																action="?/deleteProductImage"
+																onsubmit={(event) => confirmCrud(event, 'Hapus gambar produk ini?')}
+															>
+																<input type="hidden" name="product_code" value={product.product_code} />
+																<input type="hidden" name="image_id" value={image.id} />
+																<button
+																	class="inline-flex h-7 w-full items-center justify-center rounded border border-red-200 bg-white px-2 text-[0.62rem] font-bold uppercase text-red-700 transition hover:bg-red-50"
+																	type="submit"
+																>
+																	Hapus
+																</button>
+															</form>
+														{/if}
+													</div>
+												</div>
+											{/each}
+										</div>
+									{/if}
+								</div>
 
 								<form
 									method="POST"
 									action="?/uploadProductImage"
 									enctype="multipart/form-data"
 									class="mt-3 rounded-xl border border-[#eadac7] bg-[#fffaf3] p-3"
+									onsubmit={(event) => confirmCrud(event, 'Upload foto tambahan untuk produk ini?')}
 								>
 									<input type="hidden" name="product_code" value={product.product_code} />
 
 									<label class="text-xs font-semibold text-[#6e5846]">
-										Ganti Foto
+										Tambah Foto
 										<input
 											class="mt-2 block w-full text-xs text-[#6e5846]"
-											name="image_file"
+											name="image_files"
 											type="file"
+											multiple
 											accept="image/png,image/jpeg,image/webp"
 											required
 										/>
@@ -402,15 +517,10 @@
 												{product.is_active ? 'Aktif' : 'Disembunyikan'}
 											</span>
 
-											<span class={`rounded-full border px-2 py-1 text-xs font-semibold ${stockBadgeClass(product.stock_status)}`}>
-												{stockLabel(product.stock_status)}
+											<span class={`rounded-full border px-2 py-1 text-xs font-semibold ${stockBadgeClass(effectiveStockStatus(product))}`}>
+												{stockLabel(effectiveStockStatus(product))}
 											</span>
 
-											{#if product.is_featured}
-												<span class="rounded-full border border-[#e2d1ba] bg-white px-2 py-1 text-xs font-semibold text-[#6e5846]">
-													Unggulan
-												</span>
-											{/if}
 										</div>
 
 										<h3 class="mt-3 text-xl font-bold text-[#4a3425]">
@@ -430,8 +540,13 @@
 										</p>
 									</div>
 
-									<div class="grid gap-2 sm:grid-cols-3 xl:w-[420px]">
-										<form method="POST" action="?/updateStock" class="rounded-xl border border-[#eadac7] bg-white p-3 sm:col-span-3">
+									<div class="grid gap-2 xl:w-[420px]">
+										<form
+											method="POST"
+											action="?/updateStock"
+											class="rounded-xl border border-[#eadac7] bg-white p-3"
+											onsubmit={(event) => confirmCrud(event, 'Simpan perubahan stok produk ini?')}
+										>
 											<input type="hidden" name="product_code" value={product.product_code} />
 
 											<label class="text-xs font-semibold text-[#6e5846]">
@@ -452,15 +567,11 @@
 											</label>
 										</form>
 
-										<form method="POST" action="?/toggleActive" class="sm:col-span-2">
-											<input type="hidden" name="product_code" value={product.product_code} />
-											<input type="hidden" name="next_active" value={product.is_active ? 'false' : 'true'} />
-											<button class="btn-secondary w-full px-3 py-2 text-xs" type="submit">
-												{product.is_active ? 'Sembunyikan' : 'Aktifkan'}
-											</button>
-										</form>
-
-										<form method="POST" action="?/deleteProduct">
+										<form
+											method="POST"
+											action="?/deleteProduct"
+											onsubmit={(event) => confirmCrud(event, 'Hapus produk ini secara permanen?')}
+										>
 											<input type="hidden" name="product_code" value={product.product_code} />
 											<button
 												class="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50"
@@ -477,7 +588,12 @@
 										Edit detail produk
 									</summary>
 
-									<form method="POST" action="?/updateProduct" class="mt-4 grid gap-4 md:grid-cols-3">
+									<form
+										method="POST"
+										action="?/updateProduct"
+										class="mt-4 grid gap-4 md:grid-cols-3"
+										onsubmit={(event) => confirmCrud(event, 'Simpan perubahan detail produk ini?')}
+									>
 										<input type="hidden" name="product_code" value={product.product_code} />
 
 										<label class="text-sm font-medium text-[#6e5846]">
@@ -524,7 +640,7 @@
 										</label>
 
 										<label class="text-sm font-medium text-[#6e5846]">
-											URL Gambar
+											URL Cover Manual
 											<input class="mt-1 w-full rounded-xl border border-[#dbc7af] px-3 py-2" name="image_url" value={product.image_url ?? ''} />
 										</label>
 
@@ -534,11 +650,6 @@
 										</label>
 
 										<div class="flex flex-wrap gap-4 rounded-xl border border-[#eadac7] bg-[#fffaf3] px-4 py-3 text-sm text-[#6e5846] md:col-span-3">
-											<label class="inline-flex items-center gap-2">
-												<input name="is_featured" type="checkbox" checked={product.is_featured} />
-												Produk unggulan
-											</label>
-
 											<label class="inline-flex items-center gap-2">
 												<input name="is_active" type="checkbox" checked={product.is_active} />
 												Tampilkan di katalog

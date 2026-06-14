@@ -2,9 +2,12 @@
 	import { page } from '$app/state';
 	import '../app.css';
 
-	let { children } = $props();
+	let { children, data } = $props();
 
 	const isAdminArea = $derived(String(page.url.pathname).startsWith('/admin'));
+	const auth = $derived(data.auth);
+	const authRedirectTo = $derived(page.url.pathname.startsWith('/auth/') ? '/' : `${page.url.pathname}${page.url.search}`);
+	const signInHref = $derived(`/?auth=login&redirectTo=${encodeURIComponent(authRedirectTo)}`);
 	const year = new Date().getFullYear();
 
 	const navLinks = [
@@ -18,42 +21,10 @@
 	{@render children()}
 {:else}
 	<div class="min-h-screen">
-		<aside class="fixed bottom-0 left-0 top-0 z-50 hidden w-[148px] border-r border-[var(--color-line)] bg-white lg:flex lg:flex-col">
-			<div class="flex h-24 items-center justify-center">
-				<a href="/" class="flex h-8 w-8 items-center justify-center bg-[var(--color-charcoal)] text-[0.7rem] font-black tracking-[0.12em] text-white">
-					HM
-				</a>
-			</div>
-
-			<nav class="mt-24 space-y-6 px-7 text-[0.72rem] font-extrabold text-[var(--color-ink)]">
-				{#each navLinks as link}
-					<a class="group flex items-center gap-3 transition hover:text-[var(--color-accent)]" href={link.href}>
-						<span class="h-1.5 w-1.5 rounded-full border border-current transition group-hover:bg-current"></span>
-						{link.label}
-					</a>
-				{/each}
-			</nav>
-
-			<div class="mt-auto px-7 pb-8">
-				<a class="block text-[0.72rem] font-extrabold text-[var(--color-ink)] transition hover:text-[var(--color-accent)]" href="/#kontak">
-					Blog
-				</a>
-				<div class="mt-10 border-t border-[var(--color-line)] pt-7">
-					<p class="text-[0.62rem] uppercase tracking-[0.2em] text-[var(--color-muted-2)]">Chat with us</p>
-					<p class="mt-2 text-[0.72rem] font-bold text-[var(--color-green)]">Online</p>
-				</div>
-				<div class="mt-8 flex gap-3 text-[0.7rem] font-black text-[var(--color-muted)]">
-					<span>f</span>
-					<span>x</span>
-					<span>ig</span>
-				</div>
-			</div>
-		</aside>
-
-		<div class="lg:pl-[148px]">
+		<div>
 			<header class="site-nav">
 				<div class="section-shell flex h-16 items-center justify-between gap-4 md:h-[74px]">
-					<a href="/" class="flex items-center gap-3 lg:hidden">
+					<a href="/" class="flex items-center gap-3">
 						<span class="flex h-8 w-8 items-center justify-center bg-[var(--color-soft)] text-[0.7rem] font-black tracking-[0.12em] text-white">
 							HM
 						</span>
@@ -74,9 +45,24 @@
 					</nav>
 
 					<div class="flex items-center gap-3">
-						<a class="hidden text-[0.72rem] font-black uppercase tracking-[0.18em] text-[var(--color-accent)] sm:inline-flex" href="/#katalog">
-							Shop in
-						</a>
+						{#if auth}
+							<form method="POST" action="/auth/logout" class="inline-flex">
+								<button
+									class="text-[0.72rem] font-black uppercase tracking-[0.18em] text-[var(--color-accent)] transition hover:text-[var(--color-ink)]"
+									type="submit"
+									title={`Signed in as ${auth.username}`}
+								>
+									Sign out
+								</button>
+							</form>
+						{:else}
+							<a
+								class="inline-flex text-[0.72rem] font-black uppercase tracking-[0.18em] text-[var(--color-accent)] transition hover:text-[var(--color-ink)]"
+								href={signInHref}
+							>
+								Sign in
+							</a>
+						{/if}
 						<!-- <a class="btn-secondary px-4 py-2 text-[0.68rem]" href="/admin">Admin</a> -->
 					</div>
 				</div>

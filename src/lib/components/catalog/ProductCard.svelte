@@ -4,24 +4,32 @@
 
 	let {
 		product,
-		onAskProduct
+		onAskProduct,
+		onViewProduct
 	}: {
 		product: ProductTableRow;
 		onAskProduct: (product: ProductTableRow) => void;
+		onViewProduct: (product: ProductTableRow) => void;
 	} = $props();
 
 	function capLabel(cap: ProductTableRow['cap_type']): string {
 		return cap === 'cap_1_warna' ? 'Cap 1 Warna' : 'Cap 2 Warna';
 	}
 
-	function stockLabel(stock: ProductTableRow['stock_status']): string {
+	function stockLabel(product: ProductTableRow): string {
+		if (product.stock_qty === 0) return 'Habis';
+
+		const stock = product.stock_status;
 		if (stock === 'ready') return 'Ready';
 		if (stock === 'limited') return 'Terbatas';
 		if (stock === 'sold_out') return 'Habis';
 		return 'Cek Stok';
 	}
 
-	function stockBadgeClass(stock: ProductTableRow['stock_status']): string {
+	function stockBadgeClass(product: ProductTableRow): string {
+		if (product.stock_qty === 0) return 'border-red-200 bg-red-50 text-red-800';
+
+		const stock = product.stock_status;
 		if (stock === 'ready') return 'border-emerald-200 bg-emerald-50 text-emerald-800';
 		if (stock === 'limited') return 'border-amber-200 bg-amber-50 text-amber-800';
 		if (stock === 'sold_out') return 'border-red-200 bg-red-50 text-red-800';
@@ -32,7 +40,14 @@
 		return src && src.trim() !== '' ? src : '/placeholder-batik.svg';
 	}
 
-	function handleAskClick() {
+	function coverImage(product: ProductTableRow): string {
+		const primaryImage = product.images?.find((image) => image.is_primary) ?? product.images?.[0];
+		return productImage(primaryImage?.image_url ?? product.image_url);
+	}
+
+	function handleAskClick(event?: MouseEvent) {
+		event?.stopPropagation();
+
 		if (!product?.product_code || !product?.color_variant) {
 			console.error('Produk tidak valid untuk chatbot:', product);
 			return;
@@ -45,13 +60,31 @@
 				`${product.cap_type === 'cap_1_warna' ? 'Cap 1 Warna' : 'Cap 2 Warna'} ${product.color_variant}`
 		});
 	}
+
+	function handleViewClick() {
+		onViewProduct(product);
+	}
+
+	function handleCardKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+
+		event.preventDefault();
+		handleViewClick();
+	}
 </script>
 
-<article class="group border border-[var(--color-line)] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_70px_rgba(43,41,38,0.1)]">
+<div
+	class="group cursor-pointer border border-[var(--color-line)] bg-white transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_70px_rgba(43,41,38,0.1)]"
+	role="button"
+	tabindex="0"
+	aria-label={`Lihat detail ${product.name}`}
+	onclick={handleViewClick}
+	onkeydown={handleCardKeydown}
+>
 	<div class="relative border-b border-[var(--color-line)] bg-[var(--color-soft)] p-4">
 		<div class="aspect-square overflow-hidden bg-white">
 			<img
-				src={productImage(product.image_url)}
+				src={coverImage(product)}
 				alt={product.name}
 				class="h-full w-full object-cover transition duration-500 group-hover:scale-105"
 				loading="lazy"
@@ -68,8 +101,8 @@
 			<p class="font-mono text-[0.67rem] font-bold uppercase tracking-[0.14em] text-[var(--color-muted-2)]">
 				{product.product_code}
 			</p>
-			<span class={`shrink-0 border px-2 py-1 text-[0.65rem] font-black ${stockBadgeClass(product.stock_status)}`}>
-				{stockLabel(product.stock_status)}
+			<span class={`shrink-0 border px-2 py-1 text-[0.65rem] font-black ${stockBadgeClass(product)}`}>
+				{stockLabel(product)}
 			</span>
 		</div>
 
@@ -97,9 +130,9 @@
 				<p class="mt-1 text-xl font-black text-[var(--color-accent)]">{formatRupiah(product.price)}</p>
 			</div>
 
-			<button class="btn-primary px-3 py-2 text-[0.62rem]" type="button" onclick={handleAskClick}>
+			<button class="btn-primary shrink-0 px-3 py-2 text-[0.62rem]" type="button" onclick={handleAskClick}>
 				Tanya
 			</button>
 		</div>
 	</div>
-</article>
+</div>

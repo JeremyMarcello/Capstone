@@ -1,17 +1,14 @@
 import { redirect } from '@sveltejs/kit';
+import { clearAuthCookies } from '$lib/server/auth';
 
 export const POST = async ({ cookies }) => {
-	cookies.delete('admin_session', {
-		path: '/'
-	});
+	clearAuthCookies(cookies);
 
 	throw redirect(303, '/admin/login');
 };
 
 export const GET = async ({ cookies }) => {
-	cookies.delete('admin_session', {
-		path: '/'
-	});
+	clearAuthCookies(cookies);
 
 	throw redirect(303, '/admin/login');
 };

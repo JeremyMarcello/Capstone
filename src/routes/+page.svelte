@@ -1,13 +1,15 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import AuthModal from '$lib/components/auth/AuthModal.svelte';
 	import ProductCatalog from '$lib/components/catalog/ProductCatalog.svelte';
 	import ChatbotWidget from '$lib/components/chat/ChatbotWidget.svelte';
 	import HeroSection from '$lib/components/landing/HeroSection.svelte';
 	import ContactSection from '$lib/components/sections/ContactSection.svelte';
 	import ServiceSection from '$lib/components/sections/ServiceSection.svelte';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
 	import type { ProductTableRow } from '$lib/types/product-table';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	const fallbackCompany = {
 		business_name: 'Batik HM Akmal',
@@ -24,6 +26,13 @@
 	const company = $derived(data.company ?? fallbackCompany);
 	const products = $derived(data.products ?? []);
 	const services = $derived(data.services ?? []);
+	const authModalMode = $derived.by<'login' | 'register' | null>(() => {
+		if (form?.intent === 'login' || form?.intent === 'register') return form.intent;
+		const authParam = page.url.searchParams.get('auth');
+		if (authParam === 'login' || authParam === 'register') return authParam;
+		return null;
+	});
+	const authRedirectTo = $derived(form?.redirectTo ?? page.url.searchParams.get('redirectTo') ?? '/');
 
 	let selectedProductForChat = $state<{
 		name: string;
@@ -32,6 +41,21 @@
 	} | null>(null);
 
 	let selectedProductRequestId = $state(0);
+	let chatOpenRequestId = $state(0);
+	let handledInitialChatProductCode = $state<string | null>(null);
+
+	$effect(() => {
+		if (!data.chatProduct) return;
+		if (handledInitialChatProductCode === data.chatProduct.product_code) return;
+
+		handledInitialChatProductCode = data.chatProduct.product_code;
+		selectedProductForChat = {
+			name: data.chatProduct.name,
+			product_code: data.chatProduct.product_code,
+			color_variant: data.chatProduct.color_variant
+		};
+		selectedProductRequestId += 1;
+	});
 
 	function handleAskProduct(product: ProductTableRow) {
 		if (!product?.product_code || !product?.color_variant) {
@@ -51,6 +75,11 @@
 
 		selectedProductRequestId += 1;
 	}
+
+	function handleAskStock() {
+		selectedProductForChat = null;
+		chatOpenRequestId += 1;
+	}
 </script>
 
 <svelte:head>
@@ -61,7 +90,7 @@
 	/>
 </svelte:head>
 
-<HeroSection {company} />
+<HeroSection {company} onAskStock={handleAskStock} />
 
 <!-- <section class="section-shell py-12 md:py-16">
 	<div class="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
@@ -124,5 +153,11 @@
 <ChatbotWidget
 	selectedProduct={selectedProductForChat}
 	selectedProductRequestId={selectedProductRequestId}
+	openRequestId={chatOpenRequestId}
 	businessWhatsappNumber={company.whatsapp_number}
+	isAuthenticated={Boolean(data.auth)}
 />
+
+{#if authModalMode}
+	<AuthModal mode={authModalMode} {form} redirectTo={authRedirectTo} closeHref="/" />
+{/if}

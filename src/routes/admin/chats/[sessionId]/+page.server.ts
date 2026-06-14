@@ -1,19 +1,12 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
+import { getAdminActorId, requireAdmin } from '$lib/server/admin';
+import { logAdminActivity } from '$lib/services/adminLogService';
 import {
 	getAdminChatThread,
 	insertAdminChatReply,
 	updateChatSessionStatus,
 	type ChatSessionStatus
 } from '$lib/services/chatbot/persistence';
-
-function requireAdmin(cookies: import('@sveltejs/kit').Cookies) {
-	const session = cookies.get('admin_session');
-
-	if (!env.ADMIN_SESSION_TOKEN || session !== env.ADMIN_SESSION_TOKEN) {
-		throw redirect(303, '/admin/login');
-	}
-}
 
 function getString(formData: FormData, key: string): string {
 	return String(formData.get(key) ?? '').trim();
@@ -27,8 +20,8 @@ function parseStatus(value: string): ChatSessionStatus | null {
 	return null;
 }
 
-export const load = async ({ cookies, params }) => {
-	requireAdmin(cookies);
+export const load = async ({ locals, params }) => {
+	requireAdmin(locals.auth);
 
 	const thread = await getAdminChatThread(params.sessionId);
 
@@ -40,8 +33,8 @@ export const load = async ({ cookies, params }) => {
 };
 
 export const actions = {
-	reply: async ({ request, cookies, params }) => {
-		requireAdmin(cookies);
+	reply: async ({ request, locals, params }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 		const message = getString(formData, 'message');
@@ -57,13 +50,20 @@ export const actions = {
 			});
 		}
 
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'reply',
+			entityType: 'chat_session',
+			entityId: params.sessionId
+		});
+
 		return {
 			message: result.message
 		};
 	},
 
-	updateStatus: async ({ request, cookies, params }) => {
-		requireAdmin(cookies);
+	updateStatus: async ({ request, locals, params }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 		const status = parseStatus(getString(formData, 'status'));
@@ -84,6 +84,14 @@ export const actions = {
 				message: result.message
 			});
 		}
+
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'update_status',
+			entityType: 'chat_session',
+			entityId: params.sessionId,
+			metadata: { status }
+		});
 
 		return {
 			message: result.message

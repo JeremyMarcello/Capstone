@@ -25,6 +25,7 @@ export interface ProductImage {
 
 export interface Product {
   id: string;
+  productCode?: string;
   slug: string;
   name: string;
   capType: CapType;

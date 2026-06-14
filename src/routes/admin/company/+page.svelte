@@ -2,6 +2,10 @@
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
+
+	function confirmCrud(event: SubmitEvent, message: string) {
+		if (!confirm(message)) event.preventDefault();
+	}
 </script>
 
 <svelte:head>
@@ -20,7 +24,12 @@
 		</div>
 	{/if}
 
-	<form method="POST" action="?/updateCompany" class="mt-5 grid gap-4 md:grid-cols-2">
+	<form
+		method="POST"
+		action="?/updateCompany"
+		class="mt-5 grid gap-4 md:grid-cols-2"
+		onsubmit={(event) => confirmCrud(event, 'Simpan perubahan data toko?')}
+	>
 		<label class="text-sm text-[#6e5846]">
 			Nama Usaha
 			<input class="mt-1 w-full rounded-lg border border-[#dbc7af] px-3 py-2" name="business_name" value={data.company.businessName} required />

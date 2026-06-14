@@ -2,6 +2,15 @@ export type CapType = 'cap_1_warna' | 'cap_2_warna';
 export type StockStatus = 'ready' | 'limited' | 'sold_out' | 'check_stock';
 export type ProductSource = 'seed' | 'manual' | 'cashier_api';
 
+export interface ProductImageTableRow {
+  id: string;
+  product_id: string;
+  image_url: string;
+  storage_path: string | null;
+  is_primary: boolean;
+  created_at: string;
+}
+
 export interface ProductTableRow {
   id: string;
   product_code: string;
@@ -22,6 +31,7 @@ export interface ProductTableRow {
   source: ProductSource;
   created_at: string;
   updated_at: string;
+  images?: ProductImageTableRow[];
 }
 
 export interface CompanyProfileData {

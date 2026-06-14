@@ -1,5 +1,8 @@
 import { generateRuleBasedReply } from '$lib/services/chatbot/engine';
+import { getActiveChatbotConfig } from '$lib/services/chatbot/configService';
+import { generateGoogleAiReply } from '$lib/services/chatbot/googleAi';
 import { persistChatSessionAndMessages } from '$lib/services/chatbot/persistence';
+import { getCompanySettings } from '$lib/services/companyService';
 import { getPublicProducts } from '$lib/services/inventoryService';
 import { json } from '@sveltejs/kit';
 import { randomUUID } from 'crypto';
@@ -15,7 +18,11 @@ const ChatRequestSchema = z.object({
 	productColor: z.string().optional().nullable()
 });
 
-export const POST = async ({ request, getClientAddress }) => {
+export const POST = async ({ request, getClientAddress, locals }) => {
+	if (!locals.auth) {
+		return json({ error: 'Authentication required' }, { status: 401 });
+	}
+
 	const payload = await request.json();
 	const parsed = ChatRequestSchema.safeParse(payload);
 
@@ -24,9 +31,13 @@ export const POST = async ({ request, getClientAddress }) => {
 	}
 
 	const sessionId = parsed.data.sessionId ?? randomUUID();
-	const products = await getPublicProducts();
+	const [products, company, config] = await Promise.all([
+		getPublicProducts(),
+		getCompanySettings(),
+		getActiveChatbotConfig()
+	]);
 
-	const response = generateRuleBasedReply({
+	const fallbackResponse = generateRuleBasedReply({
 		message: parsed.data.message,
 		productCode: parsed.data.productCode ?? undefined,
 		products
@@ -36,13 +47,31 @@ export const POST = async ({ request, getClientAddress }) => {
 		? products.find((product) => product.product_code === parsed.data.productCode)
 		: null;
 
+	const aiResponse = await generateGoogleAiReply({
+		prompt: config.prompt,
+		knowledge: config.knowledge,
+		products,
+		company,
+		message: parsed.data.message,
+		productContext: {
+			productCode: parsed.data.productCode ?? selectedProduct?.product_code ?? null,
+			productName: parsed.data.productName ?? selectedProduct?.name ?? null,
+			productColor: parsed.data.productColor ?? selectedProduct?.color_variant ?? null
+		}
+	});
+
+	const answer = aiResponse.answer ?? fallbackResponse.answer;
+
 	const persistence = await persistChatSessionAndMessages({
 		sessionId,
 		visitorToken: getClientAddress(),
+		customerId: locals.auth.profile.id,
+		customerEmail: locals.auth.profile.email,
+		customerUsername: locals.auth.profile.username,
 		userMessage: parsed.data.message,
-		assistantMessage: response.answer,
-		customerName: parsed.data.customerName,
-		customerWhatsapp: parsed.data.customerWhatsapp,
+		assistantMessage: answer,
+		customerName: locals.auth.profile.fullName || parsed.data.customerName,
+		customerWhatsapp: locals.auth.profile.whatsappNumber || parsed.data.customerWhatsapp,
 		productContext: {
 			productCode: parsed.data.productCode ?? selectedProduct?.product_code ?? null,
 			productName: parsed.data.productName ?? selectedProduct?.name ?? null,
@@ -51,9 +80,10 @@ export const POST = async ({ request, getClientAddress }) => {
 	});
 
 	return json({
-		answer: response.answer,
+		answer,
 		sessionId,
-		intent: response.intent,
-		storage: persistence.storage
+		intent: fallbackResponse.intent,
+		storage: persistence.storage,
+		source: aiResponse.answer ? 'google-ai' : 'fallback'
 	});
 };

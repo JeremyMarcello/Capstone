@@ -3,5 +3,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-	plugins: [tailwindcss(), sveltekit()]
+	plugins: [tailwindcss(), sveltekit()],
+	  server: {
+    host: '0.0.0.0',
+    allowedHosts: ['dev.macel.my.id']
+  }
 });

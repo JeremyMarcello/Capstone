@@ -6,6 +6,9 @@ export type ChatSessionStatus = 'open' | 'pending' | 'closed';
 export interface ChatSessionSummary {
 	id: string;
 	visitor_token: string | null;
+	customer_id: string | null;
+	customer_email: string | null;
+	customer_username: string | null;
 	customer_name: string | null;
 	customer_whatsapp: string | null;
 	product_code: string | null;
@@ -55,6 +58,9 @@ function normalizeWhatsapp(value: string | null | undefined): string | null {
 export async function persistChatSessionAndMessages(params: {
 	sessionId: string;
 	visitorToken: string;
+	customerId?: string | null;
+	customerEmail?: string | null;
+	customerUsername?: string | null;
 	userMessage: string;
 	assistantMessage: string;
 	customerName?: string | null;
@@ -68,6 +74,9 @@ export async function persistChatSessionAndMessages(params: {
 	const sessionPayload: Record<string, unknown> = {
 		id: params.sessionId,
 		visitor_token: params.visitorToken,
+		customer_id: params.customerId ?? null,
+		customer_email: params.customerEmail ?? null,
+		customer_username: params.customerUsername ?? null,
 		status: 'open',
 		last_message_at: new Date().toISOString()
 	};
@@ -126,6 +135,9 @@ export async function persistChatSessionAndMessages(params: {
 	mockSessions.set(params.sessionId, {
 		id: params.sessionId,
 		visitor_token: params.visitorToken,
+		customer_id: params.customerId ?? existingSession?.customer_id ?? null,
+		customer_email: params.customerEmail ?? existingSession?.customer_email ?? null,
+		customer_username: params.customerUsername ?? existingSession?.customer_username ?? null,
 		customer_name: params.customerName ?? existingSession?.customer_name ?? null,
 		customer_whatsapp: normalizedWhatsapp ?? existingSession?.customer_whatsapp ?? null,
 		product_code: params.productContext?.productCode ?? existingSession?.product_code ?? null,
@@ -160,7 +172,7 @@ export async function persistChatSessionAndMessages(params: {
 	return { storage: 'mock' };
 }
 
-export async function getAdminChatSessions(): Promise<ChatSessionSummary[]> {
+export async function getAdminChatSessions(limit = 100): Promise<ChatSessionSummary[]> {
 	const supabase = createAdminSupabaseClient();
 
 	if (!supabase) {
@@ -172,10 +184,10 @@ export async function getAdminChatSessions(): Promise<ChatSessionSummary[]> {
 	const { data, error } = await supabase
 		.from('chat_sessions')
 		.select(
-			'id, visitor_token, customer_name, customer_whatsapp, product_code, product_name, product_color, status, created_at, updated_at, last_message_at'
+			'id, visitor_token, customer_id, customer_email, customer_username, customer_name, customer_whatsapp, product_code, product_name, product_color, status, created_at, updated_at, last_message_at'
 		)
 		.order('last_message_at', { ascending: false })
-		.limit(100);
+		.limit(limit);
 
 	if (error || !data) {
 		return [];
@@ -200,7 +212,7 @@ export async function getAdminChatThread(sessionId: string): Promise<{
 	const { data: session } = await supabase
 		.from('chat_sessions')
 		.select(
-			'id, visitor_token, customer_name, customer_whatsapp, product_code, product_name, product_color, status, created_at, updated_at, last_message_at'
+			'id, visitor_token, customer_id, customer_email, customer_username, customer_name, customer_whatsapp, product_code, product_name, product_color, status, created_at, updated_at, last_message_at'
 		)
 		.eq('id', sessionId)
 		.maybeSingle();

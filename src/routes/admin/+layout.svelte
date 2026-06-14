@@ -10,7 +10,9 @@
 		{ href: '/admin/company', label: 'Data Toko', desc: 'Profil dan kontak' },
 		{ href: '/admin/products', label: 'Manajemen Produk', desc: 'CRUD dan stok' },
 		{ href: '/admin/inventory', label: 'Log Stok', desc: 'Riwayat perubahan' },
-		{ href: '/admin/chats', label: 'Riwayat Chat', desc: 'Pesan pelanggan' }
+		{ href: '/admin/chats', label: 'Riwayat Chat', desc: 'Pesan pelanggan' },
+		{ href: '/admin/chatbot', label: 'Chatbot', desc: 'Prompt dan knowledge' },
+		{ href: '/admin/logs', label: 'Log Aktivitas', desc: 'Audit admin' }
 	];
 
 	function isActive(href: string): boolean {

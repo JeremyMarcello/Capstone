@@ -1,24 +1,28 @@
 import { fail } from '@sveltejs/kit';
 import {
+	getAdminActorId,
 	requireAdmin,
 	getString,
 	getNumber,
 	getNullableNumber,
 	parseCapType
 } from '$lib/server/admin';
-import { uploadProductImage } from '$lib/services/uploadService';
+import { logAdminActivity } from '$lib/services/adminLogService';
 import {
+	addProductImagesByProductCode,
 	createProduct,
+	deleteProductImageById,
 	deleteProductByProductCode,
 	getAdminProducts,
-	toggleProductActive,
+	setPrimaryProductImageById,
 	updateProductByProductCode,
-	updateProductImageByProductCode,
-	updateStockByProductCode
+	updateStockByProductCode,
+	type ProductImageInput
 } from '$lib/services/inventoryService';
+import { uploadProductImage as uploadSingleProductImage } from '$lib/services/uploadService';
 
-export const load = async ({ cookies }) => {
-	requireAdmin(cookies);
+export const load = async ({ locals }) => {
+	requireAdmin(locals.auth);
 
 	const products = await getAdminProducts();
 
@@ -27,9 +31,69 @@ export const load = async ({ cookies }) => {
 	};
 };
 
+function getImageFiles(formData: FormData, ...fieldNames: string[]): File[] {
+	return fieldNames.flatMap((fieldName) =>
+		formData
+			.getAll(fieldName)
+			.filter((value): value is File => value instanceof File && value.size > 0)
+	);
+}
+
+function getManualImageUrls(formData: FormData): string[] {
+	const rawValues = [...formData.getAll('image_urls'), ...formData.getAll('image_url')].map((value) =>
+		String(value ?? '')
+	);
+
+	return Array.from(
+		new Set(
+			rawValues
+				.flatMap((value) => value.split(/[\r\n,]+/))
+				.map((value) => value.trim())
+				.filter(Boolean)
+		)
+	);
+}
+
+async function uploadProductImages(files: File[], productCode: string): Promise<{
+	success: boolean;
+	message: string;
+	images: ProductImageInput[];
+	paths: string[];
+}> {
+	const images: ProductImageInput[] = [];
+	const paths: string[] = [];
+
+	for (const file of files) {
+		const uploadResult = await uploadSingleProductImage(file, productCode);
+
+		if (!uploadResult.success || !uploadResult.publicUrl) {
+			return {
+				success: false,
+				message: uploadResult.message,
+				images: [],
+				paths
+			};
+		}
+
+		images.push({
+			imageUrl: uploadResult.publicUrl,
+			storagePath: uploadResult.path
+		});
+
+		if (uploadResult.path) paths.push(uploadResult.path);
+	}
+
+	return {
+		success: true,
+		message: 'Gambar produk berhasil diunggah.',
+		images,
+		paths
+	};
+}
+
 export const actions = {
-	createProduct: async ({ request, cookies }) => {
-        requireAdmin(cookies);
+	createProduct: async ({ request, locals }) => {
+        requireAdmin(locals.auth);
 
         const formData = await request.formData();
 
@@ -37,7 +101,7 @@ export const actions = {
         const productCode = getString(formData, 'product_code').toUpperCase();
         const colorVariant = getString(formData, 'color_variant');
         const price = getNumber(formData, 'price');
-        const imageFile = formData.get('image_file');
+        const imageFiles = getImageFiles(formData, 'image_files', 'image_file');
 
         if (!capType) return fail(400, { message: 'Jenis cap tidak valid.' });
         if (!productCode || !colorVariant) {
@@ -49,19 +113,23 @@ export const actions = {
             getString(formData, 'name') ||
             `${capType === 'cap_1_warna' ? 'Cap 1 Warna' : 'Cap 2 Warna'} ${colorVariant}`;
 
-        let imageUrl = getString(formData, 'image_url') || null;
+        const uploadResult = await uploadProductImages(imageFiles, productCode);
 
-        if (imageFile instanceof File && imageFile.size > 0) {
-            const uploadResult = await uploadProductImage(imageFile, productCode);
-
-            if (!uploadResult.success || !uploadResult.publicUrl) {
-                return fail(400, {
-                    message: uploadResult.message
-                });
-            }
-
-            imageUrl = uploadResult.publicUrl;
+        if (!uploadResult.success) {
+            return fail(400, {
+                message: uploadResult.message
+            });
         }
+
+        const manualImages: ProductImageInput[] = getManualImageUrls(formData).map((imageUrl) => ({
+            imageUrl,
+            storagePath: null
+        }));
+        const productImages = [...uploadResult.images, ...manualImages].map((image, index) => ({
+            ...image,
+            isPrimary: index === 0
+        }));
+        const imageUrl = productImages[0]?.imageUrl ?? null;
 
         const result = await createProduct({
             productCode,
@@ -74,12 +142,21 @@ export const actions = {
             price,
             stockQty: getNullableNumber(formData, 'stock_qty'),
             imageUrl,
+            images: productImages,
             description: getString(formData, 'description') || null,
-            isFeatured: formData.get('is_featured') === 'on',
+            isFeatured: false,
             isActive: formData.get('is_active') === 'on'
         });
 
         if (!result.success) return fail(400, { message: result.message });
+
+        await logAdminActivity({
+            actorId: getAdminActorId(locals.auth),
+            action: 'create',
+            entityType: 'product',
+            entityId: productCode,
+            metadata: { name, capType, colorVariant, imageCount: productImages.length }
+        });
 
         return {
             message: imageUrl
@@ -88,8 +165,8 @@ export const actions = {
         };
     },
 
-	updateProduct: async ({ request, cookies }) => {
-		requireAdmin(cookies);
+	updateProduct: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 
@@ -116,17 +193,25 @@ export const actions = {
 			stockQty: getNullableNumber(formData, 'stock_qty'),
 			imageUrl: getString(formData, 'image_url') || null,
 			description: getString(formData, 'description') || null,
-			isFeatured: formData.get('is_featured') === 'on',
+			isFeatured: false,
 			isActive: formData.get('is_active') === 'on'
 		});
 
 		if (!result.success) return fail(400, { message: result.message });
 
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'update',
+			entityType: 'product',
+			entityId: productCode,
+			metadata: { name, capType, colorVariant }
+		});
+
 		return { message: result.message };
 	},
 
-	updateStock: async ({ request, cookies }) => {
-		requireAdmin(cookies);
+	updateStock: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 		const productCode = getString(formData, 'product_code');
@@ -140,52 +225,100 @@ export const actions = {
 
 		if (!result.success) return fail(400, { message: result.message });
 
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'update_stock',
+			entityType: 'product',
+			entityId: productCode,
+			metadata: { stockQty: getNullableNumber(formData, 'stock_qty') }
+		});
+
 		return { message: result.message };
 	},
 
-	uploadProductImage: async ({ request, cookies }) => {
-		requireAdmin(cookies);
+	uploadProductImage: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 		const productCode = getString(formData, 'product_code');
-		const imageFile = formData.get('image_file');
+		const imageFiles = getImageFiles(formData, 'image_files', 'image_file');
 
 		if (!productCode) return fail(400, { message: 'Kode produk tidak ditemukan.' });
-		if (!(imageFile instanceof File)) return fail(400, { message: 'File gambar tidak valid.' });
+		if (imageFiles.length === 0) return fail(400, { message: 'File gambar tidak valid.' });
 
-		const uploadResult = await uploadProductImage(imageFile, productCode);
+		const uploadResult = await uploadProductImages(imageFiles, productCode);
 
-		if (!uploadResult.success || !uploadResult.publicUrl) {
+		if (!uploadResult.success) {
 			return fail(400, { message: uploadResult.message });
 		}
 
-		const updateResult = await updateProductImageByProductCode(productCode, uploadResult.publicUrl);
+		const updateResult = await addProductImagesByProductCode(productCode, uploadResult.images);
 
 		if (!updateResult.success) {
 			return fail(400, { message: updateResult.message });
 		}
 
-		return { message: 'Foto produk berhasil diunggah dan diperbarui.' };
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'upload_image',
+			entityType: 'product',
+			entityId: productCode,
+			metadata: { storagePaths: uploadResult.paths }
+		});
+
+		return { message: updateResult.message };
 	},
 
-	toggleActive: async ({ request, cookies }) => {
-		requireAdmin(cookies);
+	setCoverImage: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 		const productCode = getString(formData, 'product_code');
-		const nextActive = getString(formData, 'next_active') === 'true';
+		const imageId = getString(formData, 'image_id');
 
-		if (!productCode) return fail(400, { message: 'Kode produk tidak ditemukan.' });
+		if (!productCode || !imageId) return fail(400, { message: 'Data cover tidak lengkap.' });
 
-		const result = await toggleProductActive(productCode, nextActive);
+		const result = await setPrimaryProductImageById(productCode, imageId);
 
 		if (!result.success) return fail(400, { message: result.message });
+
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'set_cover_image',
+			entityType: 'product',
+			entityId: productCode,
+			metadata: { imageId }
+		});
 
 		return { message: result.message };
 	},
 
-	deleteProduct: async ({ request, cookies }) => {
-		requireAdmin(cookies);
+	deleteProductImage: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
+
+		const formData = await request.formData();
+		const productCode = getString(formData, 'product_code');
+		const imageId = getString(formData, 'image_id');
+
+		if (!productCode || !imageId) return fail(400, { message: 'Data gambar tidak lengkap.' });
+
+		const result = await deleteProductImageById(productCode, imageId);
+
+		if (!result.success) return fail(400, { message: result.message });
+
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'delete_image',
+			entityType: 'product',
+			entityId: productCode,
+			metadata: { imageId }
+		});
+
+		return { message: result.message };
+	},
+
+	deleteProduct: async ({ request, locals }) => {
+		requireAdmin(locals.auth);
 
 		const formData = await request.formData();
 		const productCode = getString(formData, 'product_code');
@@ -195,6 +328,13 @@ export const actions = {
 		const result = await deleteProductByProductCode(productCode);
 
 		if (!result.success) return fail(400, { message: result.message });
+
+		await logAdminActivity({
+			actorId: getAdminActorId(locals.auth),
+			action: 'delete',
+			entityType: 'product',
+			entityId: productCode
+		});
 
 		return { message: result.message };
 	}

@@ -1,32 +1,42 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
-import { dev } from '$app/environment';
+import { isStaffRole, setAuthCookies, signInWithIdentifier } from '$lib/server/auth';
+
+export const load = async ({ locals }) => {
+	if (locals.auth && isStaffRole(locals.auth.profile.role)) {
+		throw redirect(303, '/admin');
+	}
+};
 
 export const actions = {
 	default: async ({ request, cookies }) => {
 		const formData = await request.formData();
+		const identifier = String(formData.get('identifier') ?? '').trim();
 		const password = String(formData.get('password') ?? '');
 
-		if (!env.ADMIN_PASSWORD || !env.ADMIN_SESSION_TOKEN) {
-			return fail(500, {
-				message: 'ADMIN_PASSWORD atau ADMIN_SESSION_TOKEN belum diatur di .env.'
+		if (!identifier || !password) {
+			return fail(400, {
+				message: 'Email/username dan password wajib diisi.',
+				identifier
 			});
 		}
 
-		if (password !== env.ADMIN_PASSWORD) {
+		const result = await signInWithIdentifier({ identifier, password });
+
+		if (!result.success || !result.session || !result.auth) {
 			return fail(401, {
-				message: 'Password admin salah.'
+				message: result.message,
+				identifier
 			});
 		}
 
-		cookies.set('admin_session', env.ADMIN_SESSION_TOKEN, {
-			path: '/',
-			httpOnly: true,
-			sameSite: 'strict',
-			secure: !dev,
-			maxAge: 60 * 60 * 8
-		});
+		if (!isStaffRole(result.auth.profile.role)) {
+			return fail(403, {
+				message: 'Akun ini tidak memiliki akses admin.',
+				identifier
+			});
+		}
 
+		setAuthCookies(cookies, result.session);
 		throw redirect(303, '/admin');
 	}
 };

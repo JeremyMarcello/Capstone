@@ -1,13 +1,14 @@
 import { redirect } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
-import type { Cookies } from '@sveltejs/kit';
+import { isStaffRole, type AuthLocals } from '$lib/server/auth';
 
-export function requireAdmin(cookies: Cookies) {
-	const session = cookies.get('admin_session');
-
-	if (!env.ADMIN_SESSION_TOKEN || session !== env.ADMIN_SESSION_TOKEN) {
+export function requireAdmin(auth: AuthLocals | null) {
+	if (!auth || !isStaffRole(auth.profile.role)) {
 		throw redirect(303, '/admin/login');
 	}
+}
+
+export function getAdminActorId(auth: AuthLocals | null): string | null {
+	return auth?.profile.id ?? null;
 }
 
 export function getString(formData: FormData, key: string): string {

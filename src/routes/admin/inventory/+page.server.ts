@@ -1,8 +1,8 @@
 import { requireAdmin } from '$lib/server/admin';
 import { createAdminSupabaseClient } from '$lib/supabase/admin';
 
-export const load = async ({ cookies }) => {
-	requireAdmin(cookies);
+export const load = async ({ locals }) => {
+	requireAdmin(locals.auth);
 
 	const supabase = createAdminSupabaseClient();
 

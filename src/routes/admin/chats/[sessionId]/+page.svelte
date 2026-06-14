@@ -33,6 +33,10 @@
 
         return `https://wa.me/${session.customer_whatsapp}?text=${encodeURIComponent(message)}`;
     }
+
+	function confirmCrud(event: SubmitEvent, message: string) {
+		if (!confirm(message)) event.preventDefault();
+	}
 </script>
 
 <svelte:head>
@@ -75,9 +79,9 @@
 			</article>
 
 			<article class="rounded-2xl border border-[#e2d1ba] bg-white p-5">
-				<p class="text-sm text-[#7a634f]">WhatsApp</p>
+				<p class="text-sm text-[#7a634f]">Username</p>
 				<p class="mt-2 font-semibold text-[#4a3425]">
-					{session.customer_whatsapp ?? 'Belum diisi'}
+					{session.customer_username ?? '-'}
 				</p>
 			</article>
 
@@ -85,6 +89,22 @@
 				<p class="text-sm text-[#7a634f]">Status</p>
 				<p class="mt-2 font-semibold text-[#4a3425]">
 					{statusLabel(session.status)}
+				</p>
+			</article>
+		</section>
+
+		<section class="grid gap-4 md:grid-cols-2">
+			<article class="rounded-2xl border border-[#e2d1ba] bg-white p-5">
+				<p class="text-sm text-[#7a634f]">Email</p>
+				<p class="mt-2 font-semibold text-[#4a3425]">
+					{session.customer_email ?? '-'}
+				</p>
+			</article>
+
+			<article class="rounded-2xl border border-[#e2d1ba] bg-white p-5">
+				<p class="text-sm text-[#7a634f]">WhatsApp</p>
+				<p class="mt-2 font-semibold text-[#4a3425]">
+					{session.customer_whatsapp ?? 'Belum diisi'}
 				</p>
 			</article>
 		</section>
@@ -126,7 +146,12 @@
 				</p>
 			</div>
 
-			<form method="POST" action="?/updateStatus" class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
+			<form
+				method="POST"
+				action="?/updateStatus"
+				class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"
+				onsubmit={(event) => confirmCrud(event, 'Simpan perubahan status chat ini?')}
+			>
 				<label class="text-sm text-[#6e5846]">
 					Ubah Status
 					<select
@@ -185,7 +210,12 @@
 				Balasan ini disimpan ke riwayat chat. Untuk mengirim langsung ke pelanggan, gunakan tombol WhatsApp.
 			</p>
 
-			<form method="POST" action="?/reply" class="mt-4 space-y-3">
+			<form
+				method="POST"
+				action="?/reply"
+				class="mt-4 space-y-3"
+				onsubmit={(event) => confirmCrud(event, 'Simpan balasan admin ke riwayat chat?')}
+			>
 				<textarea
 					class="w-full rounded-lg border border-[#dbc7af] px-3 py-2 text-sm"
 					name="message"

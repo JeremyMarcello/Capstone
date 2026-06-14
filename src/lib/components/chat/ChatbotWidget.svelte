@@ -13,20 +13,23 @@
 	let {
 		selectedProduct = null,
 		selectedProductRequestId = 0,
-		businessWhatsappNumber = '6281234567890'
+		openRequestId = 0,
+		businessWhatsappNumber = '6281234567890',
+		isAuthenticated = false
 	} = $props<{
 		selectedProduct?: ProductChatContext | null;
 		selectedProductRequestId?: number;
+		openRequestId?: number;
 		businessWhatsappNumber?: string;
+		isAuthenticated?: boolean;
 	}>();
 
 	let open = $state(false);
 	let input = $state('');
 	let loading = $state(false);
 	let sessionId = $state<string | null>(null);
-	let customerName = $state('');
-	let customerWhatsapp = $state('');
 	let lastHandledProductRequestId = $state(0);
+	let lastHandledOpenRequestId = $state(0);
 
 	let messages = $state<Message[]>([
 		{
@@ -57,6 +60,14 @@
 		];
 	});
 
+	$effect(() => {
+		if (openRequestId === 0) return;
+		if (openRequestId === lastHandledOpenRequestId) return;
+
+		lastHandledOpenRequestId = openRequestId;
+		open = true;
+	});
+
 	function normalizeWhatsapp(value: string): string {
 		const digits = value.replace(/\D/g, '');
 
@@ -74,16 +85,22 @@
 			? `Saya ingin bertanya tentang ${selectedProduct.name} (${selectedProduct.product_code}) warna ${selectedProduct.color_variant}.`
 			: 'Saya ingin bertanya tentang produk Batik HM Akmal.';
 
-		const customerText = [
-			customerName.trim() ? `Nama saya ${customerName.trim()}.` : '',
-			customerWhatsapp.trim() ? `Nomor saya ${customerWhatsapp.trim()}.` : ''
-		]
-			.filter(Boolean)
-			.join(' ');
-
-		const message = [productText, customerText].filter(Boolean).join(' ');
+		const message = productText;
 
 		return `https://wa.me/${target}?text=${encodeURIComponent(message)}`;
+	}
+
+	function getAuthRedirectPath(): string {
+		const productParam = selectedProduct?.product_code
+			? `&productCode=${encodeURIComponent(selectedProduct.product_code)}`
+			: '';
+
+		return `/?chat=1${productParam}`;
+	}
+
+	function getAuthHref(path: 'login' | 'register'): string {
+		const mode = path === 'register' ? 'register' : 'login';
+		return `/?auth=${mode}&redirectTo=${encodeURIComponent(getAuthRedirectPath())}`;
 	}
 
 	function closeChat() {
@@ -91,6 +108,11 @@
 	}
 
 	async function sendMessage() {
+		if (!isAuthenticated) {
+			open = true;
+			return;
+		}
+
 		const text = input.trim();
 		if (!text || loading) return;
 
@@ -107,9 +129,7 @@
 					sessionId,
 					productCode: selectedProduct?.product_code ?? null,
 					productName: selectedProduct?.name ?? null,
-					productColor: selectedProduct?.color_variant ?? null,
-					customerName: customerName.trim() || null,
-					customerWhatsapp: customerWhatsapp.trim() || null
+					productColor: selectedProduct?.color_variant ?? null
 				})
 			});
 
@@ -172,24 +192,6 @@
 				</div>
 			</div>
 
-			<div class="border-b border-[#eadfce] bg-[#fffaf3] p-3">
-				<p class="text-xs font-bold uppercase tracking-wide text-[#8a715c]">Data pelanggan opsional</p>
-
-				<div class="mt-2 grid gap-2 sm:grid-cols-2">
-					<input
-						class="rounded-full border border-[#d9c6af] bg-white px-3 py-2 text-xs outline-none focus:border-[var(--color-gold)] focus:ring-4 focus:ring-[#c89235]/15"
-						bind:value={customerName}
-						placeholder="Nama"
-					/>
-
-					<input
-						class="rounded-full border border-[#d9c6af] bg-white px-3 py-2 text-xs outline-none focus:border-[var(--color-gold)] focus:ring-4 focus:ring-[#c89235]/15"
-						bind:value={customerWhatsapp}
-						placeholder="No. WhatsApp"
-					/>
-				</div>
-			</div>
-
 			<div class="max-h-80 space-y-2 overflow-y-auto bg-[#fffaf3] p-3">
 				{#each messages as msg}
 					<div
@@ -211,32 +213,54 @@
 			</div>
 
 			<div class="border-t border-[#eadfce] bg-white p-3">
-				<div class="flex gap-2">
-					<input
-						class="min-w-0 flex-1 rounded-full border border-[#d9c6af] px-4 py-3 text-sm outline-none focus:border-[var(--color-gold)] focus:ring-4 focus:ring-[#c89235]/15"
-						bind:value={input}
-						placeholder="Tulis pertanyaan..."
-						onkeydown={handleKeydown}
-					/>
+				{#if isAuthenticated}
+					<div class="flex gap-2">
+						<input
+							class="min-w-0 flex-1 rounded-full border border-[#d9c6af] px-4 py-3 text-sm outline-none focus:border-[var(--color-gold)] focus:ring-4 focus:ring-[#c89235]/15"
+							bind:value={input}
+							placeholder="Tulis pertanyaan..."
+							onkeydown={handleKeydown}
+						/>
 
-					<button class="btn-primary px-4" type="button" onclick={sendMessage} disabled={loading}>
-						Kirim
-					</button>
-				</div>
+						<button class="btn-primary px-4" type="button" onclick={sendMessage} disabled={loading}>
+							Kirim
+						</button>
+					</div>
 
-				<a
-					class="mt-2 inline-flex w-full justify-center rounded-full border border-[#ead8bc] bg-[#fff7e8] px-3 py-2.5 text-xs font-black text-[var(--color-indigo)] transition hover:bg-white"
-					href={getWhatsappHref()}
-					target="_blank"
-					rel="noreferrer"
-				>
-					Lanjut ke WhatsApp Admin
-				</a>
+					<a
+						class="mt-2 inline-flex w-full justify-center rounded-full border border-[#ead8bc] bg-[#fff7e8] px-3 py-2.5 text-xs font-black text-[var(--color-indigo)] transition hover:bg-white"
+						href={getWhatsappHref()}
+						target="_blank"
+						rel="noreferrer"
+					>
+						Lanjut ke WhatsApp Admin
+					</a>
+				{:else}
+					<div class="border border-[#ead8bc] bg-[#fff7e8] p-3">
+						<p class="text-sm font-bold leading-6 text-[#4a3425]">Login untuk melanjutkan chat produk.</p>
+						<p class="mt-1 text-xs leading-5 text-[#8a715c]">
+							{selectedProduct
+								? 'Produk sudah dibuka di chat. Masuk atau daftar untuk mengirim pertanyaan ke asisten.'
+								: 'Masuk atau daftar untuk mengirim pertanyaan ke asisten.'}
+						</p>
+
+						<div class="mt-3 grid gap-2 sm:grid-cols-2">
+							<a class="btn-primary w-full px-3 py-3" href={getAuthHref('login')}>Login</a>
+							<a class="btn-secondary w-full px-3 py-3" href={getAuthHref('register')}>Sign up</a>
+						</div>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}
 
-	<button class="flex items-center gap-2 rounded-full bg-[var(--color-indigo)] px-5 py-3 text-sm font-black text-white shadow-xl shadow-[#183153]/25 transition hover:-translate-y-0.5 hover:bg-[#213f67]" type="button" onclick={() => (open = !open)}>
+	<button
+		class="flex items-center gap-2 rounded-full bg-[var(--color-indigo)] px-5 py-3 text-sm font-black text-white shadow-xl shadow-[#183153]/25 transition hover:-translate-y-0.5 hover:bg-[#213f67]"
+		type="button"
+		onclick={() => {
+			open = !open;
+		}}
+	>
 		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 			<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
 		</svg>

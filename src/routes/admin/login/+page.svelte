@@ -18,6 +18,14 @@
 		<form method="POST" class="mt-5 space-y-3">
 			<input
 				class="w-full rounded-lg border border-[#d9c6af] px-3 py-2"
+				name="identifier"
+				placeholder="Email atau username admin"
+				value={form?.identifier ?? ''}
+				required
+			/>
+
+			<input
+				class="w-full rounded-lg border border-[#d9c6af] px-3 py-2"
 				name="password"
 				placeholder="Password admin"
 				type="password"
